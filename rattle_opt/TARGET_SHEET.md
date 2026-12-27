@@ -1,7 +1,7 @@
 # Target Sheet — `dubiousconst282/GLimpSW`
 
 ## Integration & Policy Rules
-- **Repository:** `dubiousconst282/GLimpSW` (checkout: `/home/offlineartisan/code/rattle-scratchpad/GLimpSW`)
+- **Repository:** `dubiousconst282/GLimpSW` (checkout: `<repo>`)
 - **PR base branch:** `main` (HEAD `2f91560`)
 - **Root license:** `MIT` (`LICENSE.md`, Copyright (c) 2023 dubiousconst282)
 - **Target file license:** `src/SwRast/Texture.h` — no separate header; covered by root `MIT` license.
