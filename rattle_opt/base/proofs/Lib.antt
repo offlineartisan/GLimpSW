@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.dsp_core.specs.Lemmas.IntSimdLanes use get_elem_to_get_or, get_or_set_step
+from Rattle.glimpsw_base.crate.needs use
+    pack_r11g11b10f_batch_base-pack-preserved-goal, pack_r11g11b10f_scalar-returns-clause-ch_b-goal,
+    pack_r11g11b10f_scalar-returns-clause-ch_g-goal, pack_r11g11b10f_scalar-returns-clause-ch_r-goal,
+    pack_r11g11b10f_scalar-returns-goal, unpack_r11g11b10f_batch_base-unpack-preserved-goal
+from Rattle.glimpsw_base.specs use
+    pack_b_iso, pack_f10_bound, pack_f10_exp_finite, pack_f11_bound, pack_f11_exp_finite,
+    pack_g_iso, pack_or_eq_add, pack_r11g11b10f_spec, pack_r_iso, unpack_b_spec, unpack_g_spec,
+    unpack_r_spec
+from native.List use elements, get_or, get_or-set-ne, length, length-set, set
+from std.Path use ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (
+    auto,
+    pack_f11_bound,
+    pack_f10_bound,
+    pack_f11_exp_finite,
+    pack_f10_exp_finite,
+    pack_or_eq_add,
+    pack_r_iso,
+    pack_g_iso,
+    pack_b_iso,
+    get_or-set-ne,
+    elements,
+    length-set
+)
+
+pub pack_r11g11b10f_scalar-returns {𝓁} : pack_r11g11b10f_scalar-returns-goal {𝓁}
+pack_r11g11b10f_scalar-returns known =
+    let hr = known.pack_f11_scalar.ensures.bound in
+    let hg = known.pack_f11_scalar-2.ensures.bound in
+    let hb = known.pack_f10_scalar.ensures.bound in
+    let hvr = known.pack_f11_scalar.ensures.value in
+    let hvg = known.pack_f11_scalar-2.ensures.value in
+    let hvb = known.pack_f10_scalar.ensures.value in
+    let hmr : (known.pack_f11_scalar.result * 2097152) % 4294967296 ≡ known.pack_f11_scalar.result * 2097152 = omega only (hr) in
+    let hmg : (known.pack_f11_scalar-2.result * 1024) % 4294967296 ≡ known.pack_f11_scalar-2.result * 1024 = omega only (hg) in
+    let hor = pack_or_eq_add known.pack_f11_scalar.result known.pack_f11_scalar-2.result known.pack_f10_scalar.result (omega only (hr)) (omega only (hg)) (omega only (hb)) in
+    grind only (hvr, hvg, hvb, hmr, hmg, hor)
+
+pub pack_r11g11b10f_scalar-returns-clause-ch_r {𝓁} : pack_r11g11b10f_scalar-returns-clause-ch_r-goal {𝓁}
+pack_r11g11b10f_scalar-returns-clause-ch_r known =
+    let heq = pack_r11g11b10f_scalar-returns known in
+    grind only (heq, pack_r_iso known.args.r known.args.g known.args.b)
+
+pub pack_r11g11b10f_scalar-returns-clause-ch_g {𝓁} : pack_r11g11b10f_scalar-returns-clause-ch_g-goal {𝓁}
+pack_r11g11b10f_scalar-returns-clause-ch_g known =
+    let heq = pack_r11g11b10f_scalar-returns known in
+    grind only (heq, pack_g_iso known.args.r known.args.g known.args.b)
+
+pub pack_r11g11b10f_scalar-returns-clause-ch_b {𝓁} : pack_r11g11b10f_scalar-returns-clause-ch_b-goal {𝓁}
+pack_r11g11b10f_scalar-returns-clause-ch_b known =
+    let heq = pack_r11g11b10f_scalar-returns known in
+    grind only (heq, pack_b_iso known.args.r known.args.g known.args.b)
+
+pub pack_r11g11b10f_batch_base-pack-preserved {𝓁} : pack_r11g11b10f_batch_base-pack-preserved-goal {𝓁}
+pack_r11g11b10f_batch_base-pack-preserved known =
+    let hlen_d : length (set known.pack.dst known.pack.i known.pack_r11g11b10f_scalar-dst.result) ≡ length known.args.dst.old =
+        length-set known.pack.dst known.pack.i known.pack_r11g11b10f_scalar-dst.result ∙ known.pack.dst-keeps_length in
+    let hbound : known.i.result ≤ known.args.n = omega only (known.pack-test.is, known.i.is) in
+    let hvals : (k : ℕ) → k < known.i.result →
+        get_or (set known.pack.dst known.pack.i known.pack_r11g11b10f_scalar-dst.result) k 0
+        ≡ pack_r11g11b10f_spec (get_or known.args.r.now k 0) (get_or known.args.g.now k 0) (get_or known.args.b.now k 0) =
+        λ k hk.
+            let hlt_d : known.pack.i < length known.pack.dst = omega only (known.requires.3, known.pack.dst-keeps_length, known.pack-test.is) in
+            let hr = get_elem_to_get_or known.args.r.now known.pack.i known.element-r.value known.element-r.is in
+            let hg = get_elem_to_get_or known.args.g.now known.pack.i known.element-g.value known.element-g.is in
+            let hb = get_elem_to_get_or known.args.b.now known.pack.i known.element-b.value known.element-b.is in
+            get_or_set_step known.pack.dst
+                (λ t. pack_r11g11b10f_spec (get_or known.args.r.now t 0) (get_or known.args.g.now t 0) (get_or known.args.b.now t 0))
+                known.pack.i known.pack_r11g11b10f_scalar-dst.result k
+                hlt_d (omega only (hk, known.i.is))
+                (grind only (hr, hg, hb, known.pack_r11g11b10f_scalar-dst.ensures.value))
+                known.pack.invariant.2 in
+    (hbound, hlen_d, hvals)
+
+pub unpack_r11g11b10f_batch_base-unpack-preserved {𝓁} : unpack_r11g11b10f_batch_base-unpack-preserved-goal {𝓁}
+unpack_r11g11b10f_batch_base-unpack-preserved known =
+    let hbound : known.i.result ≤ known.args.n = omega only (known.unpack-test.is, known.i.is) in
+    let hlr = length-set known.unpack.r known.unpack.i known.unpack_f11_scalar-r.result ∙ known.unpack.r-keeps_length in
+    let hlg = length-set known.unpack.g known.unpack.i known.unpack_f11_scalar-g.result ∙ known.unpack.g-keeps_length in
+    let hlb = length-set known.unpack.b known.unpack.i known.unpack_f10_scalar-b.result ∙ known.unpack.b-keeps_length in
+    let hsrc = get_elem_to_get_or known.args.src.now known.unpack.i known.element-src.value known.element-src.is in
+    let hr : (k : ℕ) → k < known.i.result → get_or (set known.unpack.r known.unpack.i known.unpack_f11_scalar-r.result) k 0 ≡ unpack_r_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let hlt_r : known.unpack.i < length known.unpack.r = omega only (known.requires.1, known.unpack.r-keeps_length, known.unpack-test.is) in
+            get_or_set_step known.unpack.r
+                (λ t. unpack_r_spec (get_or known.args.src.now t 0))
+                known.unpack.i known.unpack_f11_scalar-r.result k
+                hlt_r (omega only (hk, known.i.is))
+                (grind only (hsrc, known.unpack_f11_scalar-r.ensures.value))
+                known.unpack.invariant.4 in
+    let hg : (k : ℕ) → k < known.i.result → get_or (set known.unpack.g known.unpack.i known.unpack_f11_scalar-g.result) k 0 ≡ unpack_g_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let hlt_g : known.unpack.i < length known.unpack.g = omega only (known.requires.2, known.unpack.g-keeps_length, known.unpack-test.is) in
+            get_or_set_step known.unpack.g
+                (λ t. unpack_g_spec (get_or known.args.src.now t 0))
+                known.unpack.i known.unpack_f11_scalar-g.result k
+                hlt_g (omega only (hk, known.i.is))
+                (grind only (hsrc, known.unpack_f11_scalar-g.ensures.value))
+                known.unpack.invariant.5 in
+    let hb : (k : ℕ) → k < known.i.result → get_or (set known.unpack.b known.unpack.i known.unpack_f10_scalar-b.result) k 0 ≡ unpack_b_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let hlt_b : known.unpack.i < length known.unpack.b = omega only (known.requires.3, known.unpack.b-keeps_length, known.unpack-test.is) in
+            get_or_set_step known.unpack.b
+                (λ t. unpack_b_spec (get_or known.args.src.now t 0))
+                known.unpack.i known.unpack_f10_scalar-b.result k
+                hlt_b (omega only (hk, known.i.is))
+                (grind only (hsrc, known.unpack_f10_scalar-b.ensures.value))
+                known.unpack.invariant.6 in
+    (hbound, hlr, hlg, hlb, hr, hg, hb)

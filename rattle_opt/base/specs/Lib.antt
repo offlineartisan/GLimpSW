@@ -1,0 +1,207 @@
+-- SPDX-License-Identifier: MIT
+-- Regime A exact bit-pattern specifications and lemmas for R11G11B10f packing & unpacking over ℕ/ℤ (0 axioms).
+-- Shared by both `glimpsw_base` and `glimpsw_opt`.
+
+from Prim.Native.Nat use bit_and, bit_or, max, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.dsp_core.specs.Lemmas.ScheduleAlgebra use bit_and_two_pow_sub_one
+from RattleGenerated.Prelude use Bool, cond, false, inl, inr, leb, ltb, refl, true, ◌≡◌, ◌⊎◌
+from native.Bits use
+    bit_and-div-two-pow, bit_and-mod-two-pow, bit_and-zero, bit_or-add-bit_and,
+    eq_of_test_bit-eq, test_bit, test_bit-bit_and, test_bit-mul-two-pow, test_bit_of_lt-two-pow,
+    zero-test_bit
+from std.Path use ap, ◌∙◌
+
+-- IEEE-754 binary32 bit-pattern bounds for R11G11B10f (5-bit exponent, bias 15):
+--   LO_BIAS = (127 - 15) << 23 = 0x3800_0000 (2^-15)
+--   HI_F11  = (127 + 15) << 23 | (0x3F << 17) = 0x477E_0000 (65024.0f, max finite F11)
+--   HI_F10  = (127 + 15) << 23 | (0x1F << 18) = 0x477C_0000 (64512.0f, max finite F10)
+--   SIGN_BIT = 0x8000_0000
+abbrev pub LO_BIAS : ℕ
+LO_BIAS = 939524096
+
+abbrev pub HI_F11 : ℕ
+HI_F11 = 1199439872
+
+abbrev pub HI_F10 : ℕ
+HI_F10 = 1199308800
+
+abbrev pub SIGN_BIT : ℕ
+SIGN_BIT = 2147483648
+
+abbrev pub MAX_F11 : ℕ
+MAX_F11 = 1983
+
+abbrev pub MAX_F10 : ℕ
+MAX_F10 = 991
+
+abbrev pub clamp_f32_bits : ℕ → ℕ → ℕ
+clamp_f32_bits x hi = cond (leb SIGN_BIT x) LO_BIAS (min (max x LO_BIAS) hi)
+
+abbrev pub pack_f11_spec : ℕ → ℕ
+pack_f11_spec x = (clamp_f32_bits x HI_F11 - LO_BIAS) / 131072
+
+abbrev pub pack_f10_spec : ℕ → ℕ
+pack_f10_spec x = (clamp_f32_bits x HI_F10 - LO_BIAS) / 262144
+
+abbrev pub pack_r11g11b10f_spec : ℕ → ℕ → ℕ → ℕ
+pack_r11g11b10f_spec r g b = pack_f11_spec r * 2097152 + pack_f11_spec g * 1024 + pack_f10_spec b
+
+abbrev pub unpack_f11_spec : ℕ → ℕ
+unpack_f11_spec c = bit_and ((c * 131072) % 4294967296) 268304384 + LO_BIAS
+
+abbrev pub unpack_f10_spec : ℕ → ℕ
+unpack_f10_spec c = bit_and ((c * 262144) % 4294967296) 268173312 + LO_BIAS
+
+abbrev pub unpack_r_spec : ℕ → ℕ
+unpack_r_spec p = unpack_f11_spec (p / 2097152)
+
+abbrev pub unpack_g_spec : ℕ → ℕ
+unpack_g_spec p = unpack_f11_spec (p / 1024)
+
+abbrev pub unpack_b_spec : ℕ → ℕ
+unpack_b_spec p = unpack_f10_spec p
+
+-- Disjoint-range bitwise OR equals addition: if a < 2^k, then (b * 2^k) | a = b * 2^k + a.
+pub bit_or_shift_disjoint : (k a b : ℕ) → a < 2 ^ k → bit_or (b * 2 ^ k) a ≡ b * 2 ^ k + a
+bit_or_shift_disjoint k a b ha =
+    let hdisj : bit_and (b * 2 ^ k) a ≡ 0 =
+        eq_of_test_bit-eq (bit_and (b * 2 ^ k) a) 0 (λ i.
+            let h1 = test_bit-bit_and (b * 2 ^ k) a i in
+            let h2 : (i < k) ⊎ (k ≤ i) = omega in
+            elim h2 [
+                inl hlt ↦
+                    let hb : test_bit (b * 2 ^ k) i ≡ false =
+                        let hm = test_bit-mul-two-pow k b i in
+                        grind only (hm, hlt) in
+                    grind only (h1, hb, zero-test_bit i)
+                | inr hge ↦
+                    let hka : test_bit a i ≡ false =
+                        test_bit_of_lt-two-pow k a i ha hge in
+                    grind only (h1, hka, zero-test_bit i)
+            ]) in
+    grind only (bit_or-add-bit_and (b * 2 ^ k) a, hdisj)
+
+pub pack_f11_bound : (x : ℕ) → pack_f11_spec x ≤ MAX_F11
+pack_f11_bound x = grind
+
+pub pack_f10_bound : (x : ℕ) → pack_f10_spec x ≤ MAX_F10
+pack_f10_bound x = grind
+
+pub pack_f11_exp_finite : (x : ℕ) → pack_f11_spec x / 64 ≤ 30
+pack_f11_exp_finite x =
+    let hb = pack_f11_bound x in
+    omega only (hb)
+
+pub pack_f10_exp_finite : (x : ℕ) → pack_f10_spec x / 32 ≤ 30
+pack_f10_exp_finite x =
+    let hb = pack_f10_bound x in
+    omega only (hb)
+
+pub pack_or_eq_add :
+    (pr pg pb : ℕ) → pr < 2048 → pg < 2048 → pb < 1024
+    → bit_or (bit_or (pr * 2097152) (pg * 1024)) pb ≡ pr * 2097152 + pg * 1024 + pb
+pack_or_eq_add pr pg pb hpr hpg hpb =
+    let h1 : bit_or (pr * 2097152) (pg * 1024) ≡ pr * 2097152 + pg * 1024 =
+        let hg : pg * 1024 < 2 ^ 21 = omega only (hpg) in
+        let e = bit_or_shift_disjoint 21 (pg * 1024) pr hg in
+        grind only (e) in
+    let h2 : bit_or (pr * 2097152 + pg * 1024) pb ≡ pr * 2097152 + pg * 1024 + pb =
+        let heq : pr * 2097152 + pg * 1024 ≡ (pr * 2048 + pg) * 2 ^ 10 = omega in
+        let hb : pb < 2 ^ 10 = omega only (hpb) in
+        let e = bit_or_shift_disjoint 10 pb (pr * 2048 + pg) hb in
+        grind only (heq, e) in
+    grind only (h1, h2)
+
+pub pack_r_iso : (r g b : ℕ) → pack_r11g11b10f_spec r g b / 2097152 ≡ pack_f11_spec r
+pack_r_iso r g b =
+    let hg = pack_f11_bound g in
+    let hb = pack_f10_bound b in
+    omega only (hg, hb)
+
+pub pack_g_iso : (r g b : ℕ) → bit_and (pack_r11g11b10f_spec r g b / 1024) 2047 ≡ pack_f11_spec g
+pack_g_iso r g b =
+    let hg = pack_f11_bound g in
+    let hb = pack_f10_bound b in
+    let hm = bit_and_two_pow_sub_one 11 (pack_r11g11b10f_spec r g b / 1024) in
+    grind only (hg, hb, hm)
+
+pub pack_b_iso : (r g b : ℕ) → bit_and (pack_r11g11b10f_spec r g b) 1023 ≡ pack_f10_spec b
+pack_b_iso r g b =
+    let hb = pack_f10_bound b in
+    let hm = bit_and_two_pow_sub_one 10 (pack_r11g11b10f_spec r g b) in
+    grind only (hb, hm)
+
+pub pack_f11_mono : (x y : ℕ) → x < SIGN_BIT → y < SIGN_BIT → x ≤ y → pack_f11_spec x ≤ pack_f11_spec y
+pack_f11_mono x y hx hy hxy = grind
+
+pub pack_f10_mono : (x y : ℕ) → x < SIGN_BIT → y < SIGN_BIT → x ≤ y → pack_f10_spec x ≤ pack_f10_spec y
+pack_f10_mono x y hx hy hxy = grind
+
+pub mask_f11_exact : (c : ℕ) → c < 2048 → bit_and ((c * 131072) % 4294967296) 268304384 ≡ c * 131072
+mask_f11_exact c hc =
+    let hmod : (c * 131072) % 4294967296 ≡ c * 131072 = omega only (hc) in
+    let hd17 = bit_and-div-two-pow 17 (c * 131072) 268304384 in
+    let hm17 = bit_and-mod-two-pow 17 (c * 131072) 268304384 in
+    let hlow : bit_and 0 0 ≡ 0 = bit_and-zero 0 in
+    let hhi : bit_and c 2047 ≡ c =
+        let hm = bit_and_two_pow_sub_one 11 c in
+        grind only (hm, hc) in
+    grind only (hmod, hd17, hm17, hlow, hhi)
+
+pub mask_f10_exact : (c : ℕ) → c < 1024 → bit_and ((c * 262144) % 4294967296) 268173312 ≡ c * 262144
+mask_f10_exact c hc =
+    let hmod : (c * 262144) % 4294967296 ≡ c * 262144 = omega only (hc) in
+    let hd18 = bit_and-div-two-pow 18 (c * 262144) 268173312 in
+    let hm18 = bit_and-mod-two-pow 18 (c * 262144) 268173312 in
+    let hlow : bit_and 0 0 ≡ 0 = bit_and-zero 0 in
+    let hhi : bit_and c 1023 ≡ c =
+        let hm = bit_and_two_pow_sub_one 10 c in
+        grind only (hm, hc) in
+    grind only (hmod, hd18, hm18, hlow, hhi)
+
+pub pack_f11_unpack_f11_rt : (c : ℕ) → c ≤ MAX_F11 → pack_f11_spec (unpack_f11_spec c) ≡ c
+pack_f11_unpack_f11_rt c hc =
+    let hm = mask_f11_exact c (omega only (hc)) in
+    grind only (hm, hc)
+
+pub pack_f10_unpack_f10_rt : (c : ℕ) → c ≤ MAX_F10 → pack_f10_spec (unpack_f10_spec c) ≡ c
+pack_f10_unpack_f10_rt c hc =
+    let hm = mask_f10_exact c (omega only (hc)) in
+    grind only (hm, hc)
+
+pub unpack_f11_mod2048 : (v : ℕ) → unpack_f11_spec v ≡ unpack_f11_spec (v % 2048)
+unpack_f11_mod2048 v =
+    let hm : (v * 131072) % 4294967296 ≡ ((v % 2048) * 131072 + ((v / 2048) * 268435456)) % 4294967296 = omega in
+    let hmod28 = bit_and-mod-two-pow 28 ((v * 131072) % 4294967296) 268304384 in
+    let hd28 = bit_and-div-two-pow 28 ((v * 131072) % 4294967296) 268304384 in
+    let hz : bit_and (((v * 131072) % 4294967296) / 268435456) 0 ≡ 0 = bit_and-zero (((v * 131072) % 4294967296) / 268435456) in
+    let hmod_eq : ((v * 131072) % 4294967296) % 268435456 ≡ ((v % 2048) * 131072) % 4294967296 = omega in
+    grind only (hm, hmod28, hd28, hz, hmod_eq, mask_f11_exact (v % 2048) omega)
+
+pub unpack_f10_mod1024 : (v : ℕ) → unpack_f10_spec v ≡ unpack_f10_spec (v % 1024)
+unpack_f10_mod1024 v =
+    let hm : (v * 262144) % 4294967296 ≡ ((v % 1024) * 262144 + ((v / 1024) * 268435456)) % 4294967296 = omega in
+    let hmod28 = bit_and-mod-two-pow 28 ((v * 262144) % 4294967296) 268173312 in
+    let hd28 = bit_and-div-two-pow 28 ((v * 262144) % 4294967296) 268173312 in
+    let hz : bit_and (((v * 262144) % 4294967296) / 268435456) 0 ≡ 0 = bit_and-zero (((v * 262144) % 4294967296) / 268435456) in
+    let hmod_eq : ((v * 262144) % 4294967296) % 268435456 ≡ ((v % 1024) * 262144) % 4294967296 = omega in
+    grind only (hm, hmod28, hd28, hz, hmod_eq, mask_f10_exact (v % 1024) omega)
+
+pub pack_r11g11b10f_roundtrip :
+    (r g b : ℕ) → r ≤ MAX_F11 → g ≤ MAX_F11 → b ≤ MAX_F10
+    → pack_r11g11b10f_spec
+        (unpack_r_spec (r * 2097152 + g * 1024 + b))
+        (unpack_g_spec (r * 2097152 + g * 1024 + b))
+        (unpack_b_spec (r * 2097152 + g * 1024 + b))
+      ≡ r * 2097152 + g * 1024 + b
+pack_r11g11b10f_roundtrip r g b hr hg hb =
+    let p = r * 2097152 + g * 1024 + b in
+    let hr_div : p / 2097152 ≡ r = omega only (hg, hb) in
+    let hg_mod : (p / 1024) % 2048 ≡ g = omega only (hg, hb) in
+    let hb_mod : p % 1024 ≡ b = omega only (hb) in
+    let er = pack_f11_unpack_f11_rt r hr in
+    let eg = unpack_f11_mod2048 (p / 1024) ∙ ap unpack_f11_spec hg_mod in
+    let eb = unpack_f10_mod1024 p ∙ ap unpack_f10_spec hb_mod in
+    let eg2 = pack_f11_unpack_f11_rt g hg in
+    let eb2 = pack_f10_unpack_f10_rt b hb in
+    grind only (hr_div, er, eg, eb, eg2, eb2)

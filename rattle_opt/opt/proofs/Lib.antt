@@ -1,0 +1,318 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, bit_or, max, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from Rattle.core.specs.Numbers.Int use signed, unsigned
+from Rattle.core.specs.Numbers.Simd use i32, u32
+from Rattle.dsp_core.specs.Lemmas.IntSimdLanes use each_item_nat_lt, get_elem_to_get_or, get_or_set_step
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use get_or-map-lt, get_or_replicate, u_bin_lane, u_splat_lane
+from Rattle.glimpsw_base.specs use
+    HI_F10, HI_F11, LO_BIAS, SIGN_BIT, clamp_f32_bits, pack_f10_bound, pack_f10_spec,
+    pack_f11_bound, pack_f11_spec, pack_or_eq_add, pack_r11g11b10f_spec, unpack_b_spec,
+    unpack_f10_spec, unpack_f11_spec, unpack_g_spec, unpack_r_spec
+from Rattle.glimpsw_opt.crate.needs use
+    pack_f10_u32x8-returns-clause-bound-goal, pack_f10_u32x8-returns-goal,
+    pack_f11_u32x8-returns-clause-bound-goal, pack_f11_u32x8-returns-goal,
+    pack_r11g11b10f_batch_opt-tail-preserved-goal, pack_r11g11b10f_batch_opt-vec-preserved-goal,
+    unpack_f10_u32x8-returns-goal, unpack_f11_u32x8-returns-goal,
+    unpack_r11g11b10f_batch_opt-tail-preserved-goal, unpack_r11g11b10f_batch_opt-vec-preserved-goal
+from RattleGenerated.Prelude use Bool, cond, false, inl, inr, leb, ltb, pos, refl, true, ℤ, ◌≡◌, ◌⊎◌
+from RattleIntegers.Proofs.Integer use integers
+from native.List use elements, get_or, get_or-set-ne, length, length-set, replicate, set
+from std.List use List, map, zip_with
+from std.Path use ap, sym, ◌∙◌
+
+-- Exact signed two's-complement clamp equivalence:
+-- `unsigned 32 (i32.min (i32.max (signed 32 x) (pos LO_BIAS)) (pos hi)) ≡ clamp_f32_bits x hi`
+-- for all `x < 2^32` and `LO_BIAS ≤ hi < SIGN_BIT`.
+pub signed_clamp_eq_clamp_f32_bits :
+    (x hi : ℕ) → x < 4294967296 → LO_BIAS ≤ hi → hi < SIGN_BIT
+    → unsigned 32 (i32.min (i32.max (signed 32 x) (pos LO_BIAS)) (pos hi))
+      ≡ clamp_f32_bits x hi
+signed_clamp_eq_clamp_f32_bits x hi hx hlo hhi =
+    grind (integers, hx, hlo, hhi)
+
+-- Helper: extract one lane of signed `i32x8` clamp followed by `cast_unsigned`.
+pub clamp_u32x8_lane :
+    (x : List ℕ) (xs maxv minv c : List ℤ) (lo_v hi_v : List ℤ) (res : List ℕ)
+    (hi l : ℕ)
+    → length x ≡ 8 → l < 8 → get_or x l 0 < 4294967296
+    → LO_BIAS ≤ hi → hi < SIGN_BIT
+    → xs ≡ map (signed 32) x
+    → lo_v ≡ replicate 8 (pos LO_BIAS)
+    → hi_v ≡ replicate 8 (pos hi)
+    → maxv ≡ zip_with i32.max xs lo_v
+    → minv ≡ zip_with i32.min maxv hi_v
+    → res ≡ map (unsigned 32) minv
+    → get_or res l 0 ≡ clamp_f32_bits (get_or x l 0) hi
+clamp_u32x8_lane x xs maxv minv c lo_v hi_v res hi l hlen hl hxl hlo hhi hxs hlov hhiv hmax hmin hres =
+    let hlen_xs : length xs ≡ 8 = grind only (hxs, hlen, native.List.length-map) in
+    let hlen_lo : length lo_v ≡ 8 = grind only (hlov, native.List.length-replicate) in
+    let hlen_hi : length hi_v ≡ 8 = grind only (hhiv, native.List.length-replicate) in
+    let hlen_max : length maxv ≡ 8 = grind only (hmax, hlen_xs, hlen_lo, native.List.length-zip_with) in
+    let e_xs : get_or xs l (pos 0) ≡ signed 32 (get_or x l 0) =
+        ap (λ v. get_or v l (pos 0)) hxs ∙ get_or-map-lt (signed 32) x l 0 (pos 0) (omega only (hl, hlen)) in
+    let e_lo : get_or lo_v l (pos 0) ≡ pos LO_BIAS =
+        ap (λ v. get_or v l (pos 0)) hlov ∙ get_or_replicate 8 (pos LO_BIAS) (pos 0) l hl in
+    let e_hi : get_or hi_v l (pos 0) ≡ pos hi =
+        ap (λ v. get_or v l (pos 0)) hhiv ∙ get_or_replicate 8 (pos hi) (pos 0) l hl in
+    let e_max : get_or maxv l (pos 0) ≡ i32.max (signed 32 (get_or x l 0)) (pos LO_BIAS) =
+        let g = ap (λ v. get_or v l (pos 0)) hmax ∙ get_or-zip_with i32.max xs lo_v l (pos 0) (pos 0) (pos 0) (omega only (hl, hlen_xs)) (omega only (hl, hlen_lo)) in
+        grind only (g, e_xs, e_lo) in
+    let e_min : get_or minv l (pos 0) ≡ i32.min (i32.max (signed 32 (get_or x l 0)) (pos LO_BIAS)) (pos hi) =
+        let g = ap (λ v. get_or v l (pos 0)) hmin ∙ get_or-zip_with i32.min maxv hi_v l (pos 0) (pos 0) (pos 0) (omega only (hl, hlen_max)) (omega only (hl, hlen_hi)) in
+        grind only (g, e_max, e_hi) in
+    let hlen_min : length minv ≡ 8 = grind only (hmin, hlen_max, hlen_hi, native.List.length-zip_with) in
+    let e_res : get_or res l 0 ≡ unsigned 32 (get_or minv l (pos 0)) =
+        ap (λ v. get_or v l 0) hres ∙ get_or-map-lt (unsigned 32) minv l (pos 0) 0 (omega only (hl, hlen_min)) in
+    grind only (e_res, e_min, signed_clamp_eq_clamp_f32_bits (get_or x l 0) hi hxl hlo hhi)
+
+pub ruleset default_tactic = (
+    auto,
+    signed_clamp_eq_clamp_f32_bits,
+    pack_f11_bound,
+    pack_f10_bound,
+    pack_or_eq_add,
+    get_or-set-ne,
+    elements,
+    length-set
+)
+
+pub pack_f11_u32x8-returns {𝓁} : pack_f11_u32x8-returns-goal {𝓁}
+pack_f11_u32x8-returns known l hl =
+    let hxl : get_or known.args.x l 0 < 4294967296 =
+        known.ranges.x-lanes l hl in
+    let hc = clamp_u32x8_lane known.args.x known.cast_signed.result known.simd_max.result known.simd_min.result
+        known.simd_min.result known.splat-lo_i.result known.splat-hi_i.result known.cast_unsigned-c.result
+        HI_F11 l known.ranges.x-length hl hxl omega omega
+        known.cast_signed.ensures.lanes known.splat-lo_i.ensures.value known.splat-hi_i.ensures.value
+        known.simd_max.ensures.value known.simd_min.ensures.value known.cast_unsigned-c.ensures.value in
+    let hsub = u_bin_lane u32.sub known.cast_unsigned-c.result known.splat.result known.sub.result l
+        known.sub.ensures.value (omega only (hl, known.cast_unsigned-c.range-length)) (omega only (hl, known.splat.range-length)) in
+    let hlo = u_splat_lane 8 LO_BIAS l known.splat.result known.splat.ensures.value hl in
+    let hshr = u_bin_lane u32.shr known.sub.result known.splat-2.result known.shr.result l
+        known.shr.ensures.value (omega only (hl, known.sub.range-length)) (omega only (hl, known.splat-2.range-length)) in
+    let hsh = u_splat_lane 8 17 l known.splat-2.result known.splat-2.ensures.value hl in
+    grind only (hc, hsub, hlo, hshr, hsh)
+
+pub pack_f11_u32x8-returns-clause-bound {𝓁} : pack_f11_u32x8-returns-clause-bound-goal {𝓁}
+pack_f11_u32x8-returns-clause-bound known l hl =
+    let hv = pack_f11_u32x8-returns known l hl in
+    grind only (hv, pack_f11_bound (get_or known.args.x l 0))
+
+pub pack_f10_u32x8-returns {𝓁} : pack_f10_u32x8-returns-goal {𝓁}
+pack_f10_u32x8-returns known l hl =
+    let hxl : get_or known.args.x l 0 < 4294967296 =
+        known.ranges.x-lanes l hl in
+    let hc = clamp_u32x8_lane known.args.x known.cast_signed.result known.simd_max.result known.simd_min.result
+        known.simd_min.result known.splat-lo_i.result known.splat-hi_i.result known.cast_unsigned-c.result
+        HI_F10 l known.ranges.x-length hl hxl omega omega
+        known.cast_signed.ensures.lanes known.splat-lo_i.ensures.value known.splat-hi_i.ensures.value
+        known.simd_max.ensures.value known.simd_min.ensures.value known.cast_unsigned-c.ensures.value in
+    let hsub = u_bin_lane u32.sub known.cast_unsigned-c.result known.splat.result known.sub.result l
+        known.sub.ensures.value (omega only (hl, known.cast_unsigned-c.range-length)) (omega only (hl, known.splat.range-length)) in
+    let hlo = u_splat_lane 8 LO_BIAS l known.splat.result known.splat.ensures.value hl in
+    let hshr = u_bin_lane u32.shr known.sub.result known.splat-2.result known.shr.result l
+        known.shr.ensures.value (omega only (hl, known.sub.range-length)) (omega only (hl, known.splat-2.range-length)) in
+    let hsh = u_splat_lane 8 18 l known.splat-2.result known.splat-2.ensures.value hl in
+    grind only (hc, hsub, hlo, hshr, hsh)
+
+pub pack_f10_u32x8-returns-clause-bound {𝓁} : pack_f10_u32x8-returns-clause-bound-goal {𝓁}
+pack_f10_u32x8-returns-clause-bound known l hl =
+    let hv = pack_f10_u32x8-returns known l hl in
+    grind only (hv, pack_f10_bound (get_or known.args.x l 0))
+
+pub unpack_f11_u32x8-returns {𝓁} : unpack_f11_u32x8-returns-goal {𝓁}
+unpack_f11_u32x8-returns known l hl =
+    let hshl = u_bin_lane u32.shl known.args.c known.splat.result known.shl.result l
+        known.shl.ensures.value (omega only (hl, known.ranges.c-length)) (omega only (hl, known.splat.range-length)) in
+    let h17 = u_splat_lane 8 17 l known.splat.result known.splat.ensures.value hl in
+    let hand = u_bin_lane u32.and known.shl.result known.splat-2.result known.bitand.result l
+        known.bitand.ensures.value (omega only (hl, known.shl.range-length)) (omega only (hl, known.splat-2.range-length)) in
+    let hmask = u_splat_lane 8 268304384 l known.splat-2.result known.splat-2.ensures.value hl in
+    let hadd = u_bin_lane u32.add known.bitand.result known.splat-3.result known.add.result l
+        known.add.ensures.value (omega only (hl, known.bitand.range-length)) (omega only (hl, known.splat-3.range-length)) in
+    let hlo = u_splat_lane 8 LO_BIAS l known.splat-3.result known.splat-3.ensures.value hl in
+    let hb : bit_and ((get_or known.args.c l 0 * 131072) % 4294967296) 268304384 + LO_BIAS < 4294967296 =
+        omega only (native.Bits.bit_and-le_right ((get_or known.args.c l 0 * 131072) % 4294967296) 268304384) in
+    grind only (hshl, h17, hand, hmask, hadd, hlo, hb)
+
+pub unpack_f10_u32x8-returns {𝓁} : unpack_f10_u32x8-returns-goal {𝓁}
+unpack_f10_u32x8-returns known l hl =
+    let hshl = u_bin_lane u32.shl known.args.c known.splat.result known.shl.result l
+        known.shl.ensures.value (omega only (hl, known.ranges.c-length)) (omega only (hl, known.splat.range-length)) in
+    let h18 = u_splat_lane 8 18 l known.splat.result known.splat.ensures.value hl in
+    let hand = u_bin_lane u32.and known.shl.result known.splat-2.result known.bitand.result l
+        known.bitand.ensures.value (omega only (hl, known.shl.range-length)) (omega only (hl, known.splat-2.range-length)) in
+    let hmask = u_splat_lane 8 268173312 l known.splat-2.result known.splat-2.ensures.value hl in
+    let hadd = u_bin_lane u32.add known.bitand.result known.splat-3.result known.add.result l
+        known.add.ensures.value (omega only (hl, known.bitand.range-length)) (omega only (hl, known.splat-3.range-length)) in
+    let hlo = u_splat_lane 8 LO_BIAS l known.splat-3.result known.splat-3.ensures.value hl in
+    let hb : bit_and ((get_or known.args.c l 0 * 262144) % 4294967296) 268173312 + LO_BIAS < 4294967296 =
+        omega only (native.Bits.bit_and-le_right ((get_or known.args.c l 0 * 262144) % 4294967296) 268173312) in
+    grind only (hshl, h18, hand, hmask, hadd, hlo, hb)
+
+pub pack_r11g11b10f_batch_opt-vec-preserved {𝓁} : pack_r11g11b10f_batch_opt-vec-preserved-goal {𝓁}
+pack_r11g11b10f_batch_opt-vec-preserved known =
+    let hbound : known.i.result ≤ known.args.n = omega only (known.vec-test.is, known.i.is) in
+    let hlen_d : length known.borrow-store_u32x8.new ≡ length known.args.dst.old =
+        known.store_u32x8.ensures.len ∙ known.vec.dst-keeps_length in
+    let hvals : (k : ℕ) → k < known.i.result →
+        get_or known.borrow-store_u32x8.new k 0
+        ≡ pack_r11g11b10f_spec (get_or known.args.r.now k 0) (get_or known.args.g.now k 0) (get_or known.args.b.now k 0) =
+        λ k hk.
+            let cases : (k < known.vec.i) ⊎ (known.vec.i ≤ k) = omega in
+            elim cases [
+                inl hlt ↦
+                    known.store_u32x8.ensures.before k hlt ∙ known.vec.invariant.2 k hlt
+                | inr hge ↦
+                    let l = k - known.vec.i in
+                    let hl : l < 8 = omega only (hk, hge, known.i.is) in
+                    let hk_eq : known.vec.i + l ≡ k = omega only (hge) in
+                    let hst = ap (λ idx. get_or known.borrow-store_u32x8.new idx 0) (sym hk_eq)
+                              ∙ known.store_u32x8.ensures.inside l hl in
+                    let hlr = known.load_u32x8.ensures.value l hl ∙ ap (λ idx. get_or known.args.r.now idx 0) hk_eq in
+                    let hlg = known.load_u32x8-2.ensures.value l hl ∙ ap (λ idx. get_or known.args.g.now idx 0) hk_eq in
+                    let hlb = known.load_u32x8-3.ensures.value l hl ∙ ap (λ idx. get_or known.args.b.now idx 0) hk_eq in
+                    let hvr = known.pack_f11_u32x8-vr.ensures.value l hl in
+                    let hvg = known.pack_f11_u32x8-vg.ensures.value l hl in
+                    let hvb = known.pack_f10_u32x8-vb.ensures.value l hl in
+                    let hbr = known.pack_f11_u32x8-vr.ensures.bound l hl in
+                    let hbg = known.pack_f11_u32x8-vg.ensures.bound l hl in
+                    let hbb = known.pack_f10_u32x8-vb.ensures.bound l hl in
+                    let hshl1 = u_bin_lane u32.shl known.pack_f11_u32x8-vr.result known.splat.result known.shl.result l
+                        known.shl.ensures.value (omega only (hl, known.pack_f11_u32x8-vr.range-length)) (omega only (hl, known.splat.range-length)) in
+                    let hs21 = u_splat_lane 8 21 l known.splat.result known.splat.ensures.value hl in
+                    let hshl2 = u_bin_lane u32.shl known.pack_f11_u32x8-vg.result known.splat-2.result known.shl-2.result l
+                        known.shl-2.ensures.value (omega only (hl, known.pack_f11_u32x8-vg.range-length)) (omega only (hl, known.splat-2.range-length)) in
+                    let hs10 = u_splat_lane 8 10 l known.splat-2.result known.splat-2.ensures.value hl in
+                    let hor1 = u_bin_lane u32.or known.shl.result known.shl-2.result known.bitor.result l
+                        known.bitor.ensures.value (omega only (hl, known.shl.range-length)) (omega only (hl, known.shl-2.range-length)) in
+                    let hor2 = u_bin_lane u32.or known.bitor.result known.pack_f10_u32x8-vb.result known.bitor-packed.result l
+                        known.bitor-packed.ensures.value (omega only (hl, known.bitor.range-length)) (omega only (hl, known.pack_f10_u32x8-vb.range-length)) in
+                    let hmr : (get_or known.pack_f11_u32x8-vr.result l 0 * 2097152) % 4294967296 ≡ get_or known.pack_f11_u32x8-vr.result l 0 * 2097152 = omega only (hbr) in
+                    let hmg : (get_or known.pack_f11_u32x8-vg.result l 0 * 1024) % 4294967296 ≡ get_or known.pack_f11_u32x8-vg.result l 0 * 1024 = omega only (hbg) in
+                    let hdisj = pack_or_eq_add
+                        (get_or known.pack_f11_u32x8-vr.result l 0)
+                        (get_or known.pack_f11_u32x8-vg.result l 0)
+                        (get_or known.pack_f10_u32x8-vb.result l 0)
+                        (omega only (hbr)) (omega only (hbg)) (omega only (hbb)) in
+                    grind only (hst, hlr, hlg, hlb, hvr, hvg, hvb, hshl1, hs21, hshl2, hs10, hor1, hor2, hmr, hmg, hdisj)
+            ] in
+    (hbound, hlen_d, hvals)
+
+pub pack_r11g11b10f_batch_opt-tail-preserved {𝓁} : pack_r11g11b10f_batch_opt-tail-preserved-goal {𝓁}
+pack_r11g11b10f_batch_opt-tail-preserved known =
+    let hbound : known.i.result ≤ known.args.n = omega only (known.tail-test.is, known.i.is) in
+    let hlen_d : length (set known.tail.dst known.tail.i known.pack_r11g11b10f_scalar-dst.result) ≡ length known.args.dst.old =
+        length-set known.tail.dst known.tail.i known.pack_r11g11b10f_scalar-dst.result ∙ known.tail.dst-keeps_length ∙ known.vec.dst-keeps_length in
+    let hvals : (k : ℕ) → k < known.i.result →
+        get_or (set known.tail.dst known.tail.i known.pack_r11g11b10f_scalar-dst.result) k 0
+        ≡ pack_r11g11b10f_spec (get_or known.args.r.now k 0) (get_or known.args.g.now k 0) (get_or known.args.b.now k 0) =
+        λ k hk.
+            let hlt_d : known.tail.i < length known.tail.dst = omega only (known.requires.3, known.tail.dst-keeps_length, known.vec.dst-keeps_length, known.tail-test.is) in
+            let hr = get_elem_to_get_or known.args.r.now known.tail.i known.element-r.value known.element-r.is in
+            let hg = get_elem_to_get_or known.args.g.now known.tail.i known.element-g.value known.element-g.is in
+            let hb = get_elem_to_get_or known.args.b.now known.tail.i known.element-b.value known.element-b.is in
+            get_or_set_step known.tail.dst
+                (λ t. pack_r11g11b10f_spec (get_or known.args.r.now t 0) (get_or known.args.g.now t 0) (get_or known.args.b.now t 0))
+                known.tail.i known.pack_r11g11b10f_scalar-dst.result k
+                hlt_d (omega only (hk, known.i.is))
+                (grind only (hr, hg, hb, known.pack_r11g11b10f_scalar-dst.ensures.value))
+                known.tail.invariant.2 in
+    (hbound, hlen_d, hvals)
+
+pub unpack_r11g11b10f_batch_opt-vec-preserved {𝓁} : unpack_r11g11b10f_batch_opt-vec-preserved-goal {𝓁}
+unpack_r11g11b10f_batch_opt-vec-preserved known =
+    let hbound : known.i.result ≤ known.args.n = omega only (known.vec-test.is, known.i.is) in
+    let hlr = known.store_u32x8.ensures.len ∙ known.vec.r-keeps_length in
+    let hlg = known.store_u32x8-2.ensures.len ∙ known.vec.g-keeps_length in
+    let hlb = known.store_u32x8-3.ensures.len ∙ known.vec.b-keeps_length in
+    let hr : (k : ℕ) → k < known.i.result → get_or known.borrow-store_u32x8.new k 0 ≡ unpack_r_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let cases : (k < known.vec.i) ⊎ (known.vec.i ≤ k) = omega in
+            elim cases [
+                inl hlt ↦ known.store_u32x8.ensures.before k hlt ∙ known.vec.invariant.4 k hlt
+                | inr hge ↦
+                    let l = k - known.vec.i in
+                    let hl : l < 8 = omega only (hk, hge, known.i.is) in
+                    let hk_eq : known.vec.i + l ≡ k = omega only (hge) in
+                    let hst = ap (λ idx. get_or known.borrow-store_u32x8.new idx 0) (sym hk_eq) ∙ known.store_u32x8.ensures.inside l hl in
+                    let hlp = known.load_u32x8-p.ensures.value l hl ∙ ap (λ idx. get_or known.args.src.now idx 0) hk_eq in
+                    let hshr = u_bin_lane u32.shr known.load_u32x8-p.result known.splat.result known.shr.result l
+                        known.shr.ensures.value (omega only (hl, known.load_u32x8-p.range-length)) (omega only (hl, known.splat.range-length)) in
+                    let hs21 = u_splat_lane 8 21 l known.splat.result known.splat.ensures.value hl in
+                    let huv = known.unpack_f11_u32x8.ensures.value l hl in
+                    grind only (hst, hlp, hshr, hs21, huv)
+            ] in
+    let hg : (k : ℕ) → k < known.i.result → get_or known.borrow-store_u32x8-2.new k 0 ≡ unpack_g_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let cases : (k < known.vec.i) ⊎ (known.vec.i ≤ k) = omega in
+            elim cases [
+                inl hlt ↦ known.store_u32x8-2.ensures.before k hlt ∙ known.vec.invariant.5 k hlt
+                | inr hge ↦
+                    let l = k - known.vec.i in
+                    let hl : l < 8 = omega only (hk, hge, known.i.is) in
+                    let hk_eq : known.vec.i + l ≡ k = omega only (hge) in
+                    let hst = ap (λ idx. get_or known.borrow-store_u32x8-2.new idx 0) (sym hk_eq) ∙ known.store_u32x8-2.ensures.inside l hl in
+                    let hlp = known.load_u32x8-p.ensures.value l hl ∙ ap (λ idx. get_or known.args.src.now idx 0) hk_eq in
+                    let hshr = u_bin_lane u32.shr known.load_u32x8-p.result known.splat-2.result known.shr-2.result l
+                        known.shr-2.ensures.value (omega only (hl, known.load_u32x8-p.range-length)) (omega only (hl, known.splat-2.range-length)) in
+                    let hs10 = u_splat_lane 8 10 l known.splat-2.result known.splat-2.ensures.value hl in
+                    let huv = known.unpack_f11_u32x8-2.ensures.value l hl in
+                    grind only (hst, hlp, hshr, hs10, huv)
+            ] in
+    let hb : (k : ℕ) → k < known.i.result → get_or known.borrow-store_u32x8-3.new k 0 ≡ unpack_b_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let cases : (k < known.vec.i) ⊎ (known.vec.i ≤ k) = omega in
+            elim cases [
+                inl hlt ↦ known.store_u32x8-3.ensures.before k hlt ∙ known.vec.invariant.6 k hlt
+                | inr hge ↦
+                    let l = k - known.vec.i in
+                    let hl : l < 8 = omega only (hk, hge, known.i.is) in
+                    let hk_eq : known.vec.i + l ≡ k = omega only (hge) in
+                    let hst = ap (λ idx. get_or known.borrow-store_u32x8-3.new idx 0) (sym hk_eq) ∙ known.store_u32x8-3.ensures.inside l hl in
+                    let hlp = known.load_u32x8-p.ensures.value l hl ∙ ap (λ idx. get_or known.args.src.now idx 0) hk_eq in
+                    let huv = known.unpack_f10_u32x8.ensures.value l hl in
+                    grind only (hst, hlp, huv)
+            ] in
+    (hbound, hlr, hlg, hlb, hr, hg, hb)
+
+pub unpack_r11g11b10f_batch_opt-tail-preserved {𝓁} : unpack_r11g11b10f_batch_opt-tail-preserved-goal {𝓁}
+unpack_r11g11b10f_batch_opt-tail-preserved known =
+    let hbound : known.i.result ≤ known.args.n = omega only (known.tail-test.is, known.i.is) in
+    let hlr = length-set known.tail.r known.tail.i known.unpack_f11_scalar-r.result ∙ known.tail.r-keeps_length ∙ known.vec.r-keeps_length in
+    let hlg = length-set known.tail.g known.tail.i known.unpack_f11_scalar-g.result ∙ known.tail.g-keeps_length ∙ known.vec.g-keeps_length in
+    let hlb = length-set known.tail.b known.tail.i known.unpack_f10_scalar-b.result ∙ known.tail.b-keeps_length ∙ known.vec.b-keeps_length in
+    let hsrc = get_elem_to_get_or known.args.src.now known.tail.i known.element-src.value known.element-src.is in
+    let hr : (k : ℕ) → k < known.i.result → get_or (set known.tail.r known.tail.i known.unpack_f11_scalar-r.result) k 0 ≡ unpack_r_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let hlt_r : known.tail.i < length known.tail.r = omega only (known.requires.1, known.tail.r-keeps_length, known.vec.r-keeps_length, known.tail-test.is) in
+            get_or_set_step known.tail.r
+                (λ t. unpack_r_spec (get_or known.args.src.now t 0))
+                known.tail.i known.unpack_f11_scalar-r.result k
+                hlt_r (omega only (hk, known.i.is))
+                (grind only (hsrc, known.unpack_f11_scalar-r.ensures.value))
+                known.tail.invariant.4 in
+    let hg : (k : ℕ) → k < known.i.result → get_or (set known.tail.g known.tail.i known.unpack_f11_scalar-g.result) k 0 ≡ unpack_g_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let hlt_g : known.tail.i < length known.tail.g = omega only (known.requires.2, known.tail.g-keeps_length, known.vec.g-keeps_length, known.tail-test.is) in
+            get_or_set_step known.tail.g
+                (λ t. unpack_g_spec (get_or known.args.src.now t 0))
+                known.tail.i known.unpack_f11_scalar-g.result k
+                hlt_g (omega only (hk, known.i.is))
+                (grind only (hsrc, known.unpack_f11_scalar-g.ensures.value))
+                known.tail.invariant.5 in
+    let hb : (k : ℕ) → k < known.i.result → get_or (set known.tail.b known.tail.i known.unpack_f10_scalar-b.result) k 0 ≡ unpack_b_spec (get_or known.args.src.now k 0) =
+        λ k hk.
+            let hlt_b : known.tail.i < length known.tail.b = omega only (known.requires.3, known.tail.b-keeps_length, known.vec.b-keeps_length, known.tail-test.is) in
+            get_or_set_step known.tail.b
+                (λ t. unpack_b_spec (get_or known.args.src.now t 0))
+                known.tail.i known.unpack_f10_scalar-b.result k
+                hlt_b (omega only (hk, known.i.is))
+                (grind only (hsrc, known.unpack_f10_scalar-b.ensures.value))
+                known.tail.invariant.6 in
+    (hbound, hlr, hlg, hlb, hr, hg, hb)

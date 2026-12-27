@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved `#![total]` Regime A scalar baseline kernels for `dubiousconst282/GLimpSW` (`src/SwRast/Texture.h`).
+//! Models the fixed `R11G11B10f::PackF11`, `PackF10`, `Pack`, `UnpackF11`, `UnpackF10`, and `Unpack`
+//! bit-pattern operations with exact bounds, disjoint channel isolation, finite exponents (<= 30),
+//! and round-trip invertibility.
+
+ghost { from native.List use get_or };
+
+#[inline(always)]
+pub fn pack_f11_scalar(x: u32) -> u32
+    ensures value { result ≡ specs.pack_f11_spec x }
+    ensures bound { result ≤ 1983 }
+    ensures finite_exp { result / 64 ≤ 30 }
+{
+    if x >= 0x8000_0000_u32 {
+        return 0;
+    }
+    let lo: u32 = 0x3800_0000_u32;
+    let hi: u32 = 0x477E_0000_u32;
+    let c: u32 = if x < lo { lo } else if x > hi { hi } else { x };
+    (c - lo) >> 17
+}
+
+#[inline(always)]
+pub fn pack_f10_scalar(x: u32) -> u32
+    ensures value { result ≡ specs.pack_f10_spec x }
+    ensures bound { result ≤ 991 }
+    ensures finite_exp { result / 32 ≤ 30 }
+{
+    if x >= 0x8000_0000_u32 {
+        return 0;
+    }
+    let lo: u32 = 0x3800_0000_u32;
+    let hi: u32 = 0x477C_0000_u32;
+    let c: u32 = if x < lo { lo } else if x > hi { hi } else { x };
+    (c - lo) >> 18
+}
+
+#[inline(always)]
+pub fn unpack_f11_scalar(c: u32) -> u32
+    ensures value { result ≡ specs.unpack_f11_spec c }
+{
+    ((c << 17) & 0x0FFE_0000_u32) + 0x3800_0000_u32
+}
+
+#[inline(always)]
+pub fn unpack_f10_scalar(c: u32) -> u32
+    ensures value { result ≡ specs.unpack_f10_spec c }
+{
+    ((c << 18) & 0x0FFC_0000_u32) + 0x3800_0000_u32
+}
+
+#[inline(always)]
+pub fn pack_r11g11b10f_scalar(r: u32, g: u32, b: u32) -> u32
+    ensures value { result ≡ specs.pack_r11g11b10f_spec r g b }
+    ensures ch_r { result / 2097152 ≡ specs.pack_f11_spec r }
+    ensures ch_g { bit_and (result / 1024) 2047 ≡ specs.pack_f11_spec g }
+    ensures ch_b { bit_and result 1023 ≡ specs.pack_f10_spec b }
+{
+    (pack_f11_scalar(r) << 21) | (pack_f11_scalar(g) << 10) | pack_f10_scalar(b)
+}
+
+#[inline(never)]
+pub fn pack_r11g11b10f_batch_base(
+    r: &[u32],
+    g: &[u32],
+    b: &[u32],
+    dst: &mut [u32],
+    n: usize,
+)
+    requires {
+        (n ≤ length r.now)
+        × (n ≤ length g.now)
+        × (n ≤ length b.now)
+        × (n ≤ length dst.old)
+    }
+    ensures len { length dst.new ≡ length dst.old }
+    ensures vals {
+        (i : ℕ) → i < n →
+            get_or dst.new i 0
+            ≡ specs.pack_r11g11b10f_spec (get_or r.now i 0) (get_or g.now i 0) (get_or b.now i 0)
+    }
+{
+    let mut i: usize = 0;
+    'pack: while i < n {
+        dst[i] = pack_r11g11b10f_scalar(r[i], g[i], b[i]);
+        i += 1;
+    }
+}
+
+#[inline(never)]
+pub fn unpack_r11g11b10f_batch_base(
+    src: &[u32],
+    r: &mut [u32],
+    g: &mut [u32],
+    b: &mut [u32],
+    n: usize,
+)
+    requires {
+        (n ≤ length src.now)
+        × (n ≤ length r.old)
+        × (n ≤ length g.old)
+        × (n ≤ length b.old)
+    }
+    ensures len_r { length r.new ≡ length r.old }
+    ensures len_g { length g.new ≡ length g.old }
+    ensures len_b { length b.new ≡ length b.old }
+    ensures val_r {
+        (i : ℕ) → i < n → get_or r.new i 0 ≡ specs.unpack_r_spec (get_or src.now i 0)
+    }
+    ensures val_g {
+        (i : ℕ) → i < n → get_or g.new i 0 ≡ specs.unpack_g_spec (get_or src.now i 0)
+    }
+    ensures val_b {
+        (i : ℕ) → i < n → get_or b.new i 0 ≡ specs.unpack_b_spec (get_or src.now i 0)
+    }
+{
+    let mut i: usize = 0;
+    'unpack: while i < n {
+        let p = src[i];
+        r[i] = unpack_f11_scalar(p >> 21);
+        g[i] = unpack_f11_scalar(p >> 10);
+        b[i] = unpack_f10_scalar(p);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_base_r11g11b10f()
+    panics_only_if { ⊤ }
+{
+    // Zero and negative inputs clamp to 0
+    assert!(pack_r11g11b10f_scalar(0x0000_0000, 0x8000_0000, 0xFF80_0000) == 0);
+    // Max finite values
+    assert!(pack_f11_scalar(0x477E_0000) == 0x7BF);
+    assert!(pack_f10_scalar(0x477C_0000) == 0x3DF);
+    assert!(pack_r11g11b10f_scalar(0x477E_0000, 0x477E_0000, 0x477C_0000) == 0xF7FE_FFDF);
+    // Regression: 65536, 131072, 0x57FC0000, +Inf, +NaN all clamp to max finite with no bleed into R
+    assert!(pack_r11g11b10f_scalar(0x0000_0000, 0x4800_0000, 0x0000_0000) == (0x7BF << 10));
+    assert!(pack_r11g11b10f_scalar(0x0000_0000, 0x57FC_0000, 0x0000_0000) == (0x7BF << 10));
+    assert!(pack_r11g11b10f_scalar(0x7F80_0000, 0x7FC0_0000, 0x7F80_0000) == 0xF7FE_FFDF);
+    // Round-trip on max finite
+    let p = pack_r11g11b10f_scalar(0x477E_0000, 0x3F80_0000, 0x477C_0000);
+    assert!(pack_f11_scalar(unpack_f11_scalar(p >> 21)) == 0x7BF);
+    assert!(pack_f11_scalar(unpack_f11_scalar((p >> 10) & 0x7FF)) == pack_f11_scalar(0x3F80_0000));
+    assert!(pack_f10_scalar(unpack_f10_scalar(p & 0x3FF)) == 0x3DF);
+}

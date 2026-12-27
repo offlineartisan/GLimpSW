@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for `glimpsw_base` and `glimpsw_opt` (0 axioms, 0 `unsafe` blocks).
+
+use glimpsw_base::{
+    pack_f10_scalar, pack_f11_scalar, pack_r11g11b10f_batch_base, pack_r11g11b10f_scalar,
+    unpack_f10_scalar, unpack_f11_scalar, unpack_r11g11b10f_batch_base,
+};
+use glimpsw_opt::{pack_r11g11b10f_batch_opt, unpack_r11g11b10f_batch_opt};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_pack_f11_scalar(x: u32) -> u32 {
+    pack_f11_scalar(x)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_pack_f10_scalar(x: u32) -> u32 {
+    pack_f10_scalar(x)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_unpack_f11_scalar(c: u32) -> u32 {
+    unpack_f11_scalar(c)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_unpack_f10_scalar(c: u32) -> u32 {
+    unpack_f10_scalar(c)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_pack_r11g11b10f_scalar(r: u32, g: u32, b: u32) -> u32 {
+    pack_r11g11b10f_scalar(r, g, b)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_pack_r11g11b10f_batch_base(
+    r: &[u32],
+    g: &[u32],
+    b: &[u32],
+    dst: &mut [u32],
+    n: usize,
+)
+    panics_only_if {
+        (length r.now < n) ⊎ (length g.now < n) ⊎ (length b.now < n) ⊎ (length dst.old < n)
+    }
+{
+    if n <= r.len() && n <= g.len() && n <= b.len() && n <= dst.len() {
+        pack_r11g11b10f_batch_base(r, g, b, dst, n);
+    } else {
+        abort();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_pack_r11g11b10f_batch_opt(
+    r: &[u32],
+    g: &[u32],
+    b: &[u32],
+    dst: &mut [u32],
+    n: usize,
+)
+    panics_only_if {
+        (length r.now < n) ⊎ (length g.now < n) ⊎ (length b.now < n) ⊎ (length dst.old < n)
+    }
+{
+    if n <= r.len() && n <= g.len() && n <= b.len() && n <= dst.len() {
+        pack_r11g11b10f_batch_opt(r, g, b, dst, n);
+    } else {
+        abort();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_unpack_r11g11b10f_batch_base(
+    src: &[u32],
+    r: &mut [u32],
+    g: &mut [u32],
+    b: &mut [u32],
+    n: usize,
+)
+    panics_only_if {
+        (length src.now < n) ⊎ (length r.old < n) ⊎ (length g.old < n) ⊎ (length b.old < n)
+    }
+{
+    if n <= src.len() && n <= r.len() && n <= g.len() && n <= b.len() {
+        unpack_r11g11b10f_batch_base(src, r, g, b, n);
+    } else {
+        abort();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glimpsw_unpack_r11g11b10f_batch_opt(
+    src: &[u32],
+    r: &mut [u32],
+    g: &mut [u32],
+    b: &mut [u32],
+    n: usize,
+)
+    panics_only_if {
+        (length src.now < n) ⊎ (length r.old < n) ⊎ (length g.old < n) ⊎ (length b.old < n)
+    }
+{
+    if n <= src.len() && n <= r.len() && n <= g.len() && n <= b.len() {
+        unpack_r11g11b10f_batch_opt(src, r, g, b, n);
+    } else {
+        abort();
+    }
+}

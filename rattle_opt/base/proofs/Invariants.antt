@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.glimpsw_base.crate.given use
+    pack_r11g11b10f_batch_base-given, unpack_r11g11b10f_batch_base-given
+from Rattle.glimpsw_base.specs use
+    pack_r11g11b10f_spec, unpack_b_spec, unpack_g_spec, unpack_r_spec
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+from native.List use get_or, length
+
+abbrev pub pack_r11g11b10f_batch_base {𝓁} : pack_r11g11b10f_batch_base-given {𝓁, _}
+pack_r11g11b10f_batch_base = record {
+  pack = λ now.
+    (now.i ≤ now.n)
+    × (length now.dst.old ≡ length now.args.dst.old)
+    × ((k : ℕ) → k < now.i →
+        get_or now.dst.old k 0
+        ≡ pack_r11g11b10f_spec (get_or now.r.now k 0) (get_or now.g.now k 0) (get_or now.b.now k 0));
+  pack-measure = λ now. now.n - now.i;
+}
+
+abbrev pub unpack_r11g11b10f_batch_base {𝓁} : unpack_r11g11b10f_batch_base-given {𝓁, _}
+unpack_r11g11b10f_batch_base = record {
+  unpack = λ now.
+    (now.i ≤ now.n)
+    × (length now.r.old ≡ length now.args.r.old)
+    × (length now.g.old ≡ length now.args.g.old)
+    × (length now.b.old ≡ length now.args.b.old)
+    × ((k : ℕ) → k < now.i → get_or now.r.old k 0 ≡ unpack_r_spec (get_or now.src.now k 0))
+    × ((k : ℕ) → k < now.i → get_or now.g.old k 0 ≡ unpack_g_spec (get_or now.src.now k 0))
+    × ((k : ℕ) → k < now.i → get_or now.b.old k 0 ≡ unpack_b_spec (get_or now.src.now k 0));
+  unpack-measure = λ now. now.n - now.i;
+}

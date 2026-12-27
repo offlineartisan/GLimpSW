@@ -1,0 +1,6 @@
+-- SPDX-License-Identifier: MIT
+-- Re-export base specs (zero duplication).
+pub from Rattle.glimpsw_base.specs use
+    HI_F10, HI_F11, LO_BIAS, MAX_F10, MAX_F11, SIGN_BIT, clamp_f32_bits, pack_f10_spec,
+    pack_f11_spec, pack_r11g11b10f_spec, unpack_b_spec, unpack_f10_spec, unpack_f11_spec,
+    unpack_g_spec, unpack_r_spec
