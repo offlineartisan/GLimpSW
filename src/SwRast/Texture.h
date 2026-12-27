@@ -163,12 +163,12 @@ private:
     static v_uint PackF11(v_float x) {
         // 0x38000000 = (127 - 15) << 23
         v_int q = simd::as<v_int>(x);
-        q = simd::clamp(q, 0x38000000, 0x57FC0000);  // 2**-15  ..  130048
+        q = simd::clamp(q, 0x38000000, 0x477E0000);  // 2**-15  ..  65024 (max finite F11)
         return v_uint(q - 0x38000000) >> 17;
     }
     static v_uint PackF10(v_float x) {
         v_int q = simd::as<v_int>(x);
-        q = simd::clamp(q, 0x38000000, 0x47FC0000);  // 2**-15  ..  129024
+        q = simd::clamp(q, 0x38000000, 0x477C0000);  // 2**-15  ..  64512 (max finite F10)
         return v_uint(q - 0x38000000) >> 18;
     }
 
